@@ -1,9 +1,10 @@
 var keymove=0; // перемещение клавишами
-var gmove=0; //global move - перемещение
+var gmove=0; //global move - перемещение глобальное, сразу всеми точками
 var gsize=0; //gloval size - изменения расстояния всех значков
 var invIndex=0; //более молодые номера сверху
 var drawLines=0; //режим рисования линий
 var routeShow=0; //показать маршрут
+var actSave=0; //сохранять некоторые режимы и координаты на основной карте.
 /*
 	на будущее
 	&#9203;
@@ -31,7 +32,7 @@ $(document).ready(function() {
 	var selectedArr=[]; //массив выделенных элементов
 	var historyName; //имя массива истории
 	var settingsName; //название настроек
-	let profSym='@g='; //символ разделитель между профилем и точкой, для истории
+	const profSym='@g='; //символ разделитель между профилем и точкой, для истории
 	const symCont='@%'; //сивол разделитель для номера для длительных точек, не используется
 	var preId='mapoint'; //ид перед названием точки
 	var activeongroups=1; //включать ли категории (в начале и при переключении профилей-карт)
@@ -53,6 +54,7 @@ $(document).ready(function() {
 	var dLSelected=0;//какой инструмент выбирать по умолчанию (0 - tmpLine) в режиме рисования
 	var leaderLineOptions={};//опции для постоянной линии
 	var arrPLines=[];//Массив постоянных линий
+	var arrBindLines={};//Массив линий, привязанных к точке
 	var keyBinging=-1;//Включен ли режим отлова клавиш, заодно и индекс клавиши
 	var customKeys={};//Ассоциативный массив настроек ручных назначений кнопок
 	var defaultKeys={
@@ -72,6 +74,11 @@ $(document).ready(function() {
 	var isDragging = false; //события перемещения картинки, для мобильных нажатий, фикс. отмены перетаскивания
 	//var tapCount = 0; //к-во нажатий, имитация dbl click для мобильников
 	//var tapTimer=null; //тоже таймер для dbl click
+	var profPathOn=false;//путевой режим
+	var arrPointPath={};//массив путевого листа
+	var keysPath = []; //дополнительная структура, которая позволяет искать даже прерывающийся индекс
+	var dlgShow=false;//Показ диалога роутов
+	
 	preinit();
 	function preinit(){
 		//определить что мобильный
@@ -163,6 +170,50 @@ $(document).ready(function() {
 		//merge опций по умолчанию и тех что уже есть
 		usedKeys={ ...defaultKeys, ...customKeys };
 	}
+	window.addEventListener('beforeunload', (event) => {
+		//срабатывает при закрытии, перезагрузке по f5 и ctrl-f5
+		/*
+			event.preventDefault();
+			event.returnValue = ''; // Стандартный текст для старых браузеров
+			return ''; // Для современных браузеров
+		*/
+		//сохраняем местоположение
+		if (!globSettings['session']){
+			globSettings['session']={};
+		}
+		globSettings['session']['pos']={};
+		globSettings['session']['invIndex']=0;
+		globSettings['session']['keymove']=0;
+		globSettings['session']['actSave']=0;
+		
+		if (actSave){
+			let pointsCur=self['Profiles'][profileIndex].pointarr;
+			globSettings['session']['pos'].pointsCur=getWinPos();
+			globSettings['session']['invIndex']=invIndex;
+			globSettings['session']['keymove']=keymove;
+			globSettings['session']['actSave']=actSave;
+			Profiles[profileIndex]
+		}
+		saveSettings();
+	});	
+	function getWinPos(){
+		var mainpic=$('#mainpic');
+		let output={};
+		output={'left':mainpic.css('left'),'top':mainpic.css('top')};
+		return output;
+	}
+	function setMainPos(){
+		var mainpic=$('#mainpic');
+		if (globSettings['session']){
+			let pointsCur=self['Profiles'][profileIndex].pointarr;
+			
+			if (globSettings['session']['pos'] && globSettings['session']['pos'].pointsCur){
+				mainpic.css('left',globSettings['session']['pos'].pointsCur.left);
+				mainpic.css('top',globSettings['session']['pos'].pointsCur.top);
+			}
+		}
+	}
+	
 	function setupSettings(){
 		//установка настроек
 		//язык
@@ -172,6 +223,16 @@ $(document).ready(function() {
 		//hotkeys
 		if ('customKeys' in globSettings) {
 			customKeys=globSettings['customKeys'];
+		}
+		//восстанавливаем режимы
+		if (globSettings['session']){
+			actSave=globSettings['session']['actSave'] || 0;
+			if(actSave){
+				invIndex=globSettings['session']['invIndex'];
+				keymove=globSettings['session']['keymove'];			
+				//активируем визуально
+				paintActions(['actSave','invIndex','keymove']);
+			}
 		}
 	}
 	function loadSettings(){
@@ -188,6 +249,7 @@ $(document).ready(function() {
 			globSettings={};
 		}
 	}
+	
 	function saveSettings(){
 		//обновляем настройки
 		localStorage.setItem(settingsName, encodeURIComponent(JSON.stringify(globSettings)));
@@ -230,7 +292,7 @@ $(document).ready(function() {
 		}
 	}
 	async function loadMAPSettings(langdir){
-		let path='./lang/'+langdir+'/settings.js';
+		let path='./lang/'+langdir.toLowerCase()+'/settings.js';
 		if (typeof(mapSettings)!='undefined'){
 			//уже есть, удаляем
 			mapSettings.remove();
@@ -395,22 +457,27 @@ $(document).ready(function() {
 			profileIndex=sibs.index(el);
 			//записываем в память текущий профиль
 			globSettings['currentProfile']=self['Profiles'][profileIndex].pointarr;
-			saveSettings()
+			saveSettings();
 			//записываем в память текущий профиль
 			profileSelect(profileIndex);
-			if (typeof(routeShow)!='undefined' && routeShow){
-				//маршрут включен, выключим
-				let zobj='routeShow';
-				let elRoute=$('[data-action*=routeShow]');
-				if (elRoute.hasClass('active')){
-					elRoute.removeClass('active');
-				}
-				self[zobj]=0;
-				DeleteRoute();
-				//CreateRoute();
-			}
 		}
 	})
+	function restoreRouters(){
+		if (typeof(routeShow)!='undefined' && routeShow){
+			//при переходе удаляем ид точки диалога чтобы при открытии на новой карте, он случайно не закрылся
+			const el=document.querySelector('.popupTitle');
+			if (el){delete el.dataset.id;}
+			//маршрут включен, выключим			
+			DeleteRoute();
+			if (profPathOn){
+				setTimeout(() => CreateRoute('new'),100);
+			}
+			else
+			{
+				CreateRoute('new');
+			}
+		}
+	}
 	function moveArrElement(array, fromIndex, toIndex) {
 		const element=array[fromIndex];
 		if (fromIndex==toIndex){
@@ -430,6 +497,52 @@ $(document).ready(function() {
 		}
 		return array;
 	}
+	function fillPathWay(arrProfPath) {
+		//нам нужен плоский временный массив (без названий карт), названия прилепим. далее его сортируем по pathNum и в итоге
+		//arrPointPath будет плоский массив с позициями как в истории номер и название карты(профиля)
+		//при поиске пути, мы должны искать минимальную(первую) запись (возможно по истории, тогда надо первым делом исключать историю), потом игнор лист, если это текущая карта то норм, переобразуем в объекты
+		//если обрывается то заканчиваем на обрыве
+		//если обрывается и всплывает, то тут сложнее, где заканчивается мы записываем, но также нам надо знать координаты той точки профиля которого не видно.
+		//тут проблема в том что нет номеров и не из чего исключать
+		//единственное что есть это порядковые номера ид точек текущей карты
+		//из них можно удались и историю и игнор лист
+		//и единственное для чего это всё нужно-показать куда я перемещаюсь
+		
+		//пока не используем
+		let combinedObj={};
+		const profileFirst=arrProfPath[0];
+		for (const profileEl of arrProfPath) {
+			
+			// Проверяем, загружен ли уже этот профиль(кэширование)
+			if (Object.hasOwn(arrPointPath, profileEl)) {
+				continue;
+			}
+			
+			// Создаем новый чистый объект для каждого профиля
+			let tmpPoints = {};
+			const pointsList = self[profileEl];
+			
+			for (const onePoint of pointsList) {
+				if (onePoint && onePoint.pathNum){
+					//попадая в объект, точки сами сортируются
+					//combinedObj[onePoint.pathNum]= onePoint;
+					combinedObj[onePoint.pathNum]= profileEl;
+				}
+			}
+		}
+		
+		if (!Object.hasOwn(arrPointPath, profileFirst)) {
+			arrPointPath[profileFirst]=combinedObj;
+		}
+		//переменная для облегчения поиска непрерывного пути, когда имеются пропуски номеров из за удаления.
+		keysPath = Object.keys(arrPointPath[profileFirst]);
+		
+		for (const profileEl of arrProfPath) {
+			if (profileEl!=profileFirst){
+				arrPointPath[profileEl]=arrPointPath[profileFirst];
+			}
+		}
+	}	
 	function profileSelect(num){
 		var mainpic=$('#mainpic');
 		var zoom=1;
@@ -437,15 +550,37 @@ $(document).ready(function() {
 		if (typeof(Profiles[num].zoom)!=undefined){
 			zoom=Profiles[num].zoom;
 		}
+		
+		//если есть путевая группа, включаем режим такого пути и заполняем путевой лист.
+		if (Profiles[num].pathGroup!=undefined){
+			profPathOn=true;
+			let arrProfPath=[]; //временный массив
+			//сбор соседей arrProfPath содержит названия групп точек из профиля
+			for (nindex in Profiles) {
+				if (Profiles[nindex].pathGroup==Profiles[num].pathGroup){
+					arrProfPath.push(Profiles[nindex].pointarr);
+				}
+			}
+			//теперь этот массив надо передать в ф-ю кэширования, заполнить путевой лист.
+			fillPathWay(arrProfPath);
+		}
+		else
+		{
+			profPathOn=false;
+		}
+		
 		mainpic.find('img').attr('src',Profiles[num].File).end().css({'transform':'scale('+zoom+')'});
 		//загрузка массива точек
 		pointsarr=self[Profiles[num].pointarr];
 		//Смена индекса точек
-		if (Profiles[num].StartIndex>0){
-			ChangePointIdex(Profiles[num].StartIndex);
+		if (actSave){
+			setMainPos();
 		}
-		mainpic.css('left',Profiles[num].offsetLeft);
-		mainpic.css('top',Profiles[num].offsetTop);
+		else
+		{
+			mainpic.css('left',Profiles[num].offsetLeft);
+			mainpic.css('top',Profiles[num].offsetTop);
+		}
 		$('.maingroups .list-group-item').remove();
 		//Добавление групп, массив групп
 		var groupscnt=Profiles[num].GpoupList.length;
@@ -459,7 +594,10 @@ $(document).ready(function() {
 				tmpName=Profiles[num].GpoupList[z].replaceAll(regStyle,'');
 			}
 			//wrapMainGroups(Profiles[num].GpoupList[z])
-			groupsHtml=groupsHtml.add(wrapMainGroups(tmpName));
+			let tmpGroup=wrapMainGroups(tmpName);
+			//это list-group-item
+			tmpGroup.addClass('ngroup'+z);
+			groupsHtml=groupsHtml.add(tmpGroup);
 		}
 		//и история
 		groupsHtml=groupsHtml.add(wrapMainGroups($('#tmpHistname .langNow').html()).addClass('autohist'));
@@ -473,10 +611,8 @@ $(document).ready(function() {
 		//замена старых точек на новые
 		mainpic.find('.mycircle').remove();
 		//заполнение списков и точек
-		fillGroupsList();
+		fillGroupsList(Profiles[num].StartIndex);
 		//Добавляем custom стили для групп точек
-		//var groupsall=$('.maingroups .list-group-item:not(.autohist)');
-		//var groupscnt=groupsall.length;
 		for (z=0;z<groupscnt;z++){
 			var tmpgroup=Profiles[num].GpoupList[z]; //groupsall.eq(z);
 			if (tmpgroup.indexOf('{!style=')>=0){
@@ -515,6 +651,8 @@ $(document).ready(function() {
 				console.log('Постоянные линии неверный формат / permanenet lines corrupted'+e);
 			}
 		}
+		//восстанавливаем маршруты
+		restoreRouters();
 	};
 	function drawPermanentLines(linesArr){
 		//leaderLineOptions
@@ -631,24 +769,25 @@ $(document).ready(function() {
 		});
 		return text;
 	}
-	function ChangePointIdex(StartIndex){
-		if (StartIndex){
-			var countpta=pointsarr.length;
-			for (i=0;i<countpta;i++){
-				pointsarr[i].PointIndex=StartIndex+i;
-			}
-		}
-	}
-	function fillGroupsList(){
+	function fillGroupsList(StartIndex){
 		var countpta=pointsarr.length;
 		var group;
 		var gcnt;
 		var numi;
+		let pathNum=false;
 		for (i=0;i<countpta;i++){
+			if (pointsarr[i]===null){continue;}
 			group=JSON.parse(pointsarr[i].Groups);
 			gcnt=group.length;
-			if (typeof(pointsarr[i].PointIndex)!='undefined'){
-				numi=pointsarr[i].PointIndex;
+			if (profPathOn && Object.hasOwn(pointsarr[i],'pathNum')){
+				pathNum=pointsarr[i].pathNum;
+			}
+			else
+			{
+				pathNum=false;
+			}
+			if (StartIndex>0){
+				numi=StartIndex+i;
 			}
 			else
 			{
@@ -661,7 +800,7 @@ $(document).ready(function() {
 					placelisttext(group[z],pointsarr[i],numi,activeongroups)
 				}
 			}
-			placebtn(pointsarr[i].CoordX,pointsarr[i].CoordY,numi,pointsarr[i].Name,1-activeongroups,group[0]);
+			placebtn(pointsarr[i].CoordX,pointsarr[i].CoordY,numi,pointsarr[i].Name,1-activeongroups,group[0],'',pathNum);
 		}
 	}
 	function closeGroups(){
@@ -722,7 +861,12 @@ $(document).ready(function() {
 			$('#'+newid).addClass('hide');
 			newel.data('id',newid);
 			newel.data('histId',i);
-			newel.data('continuous',(pointsarr[realid-1].continuous??false));
+			if (realid==undefined){
+				console.log(newid);
+			}
+			let elPoint=self[self['Profiles'][profileCurrent].pointarr][realid-1];
+			let contProp = elPoint?.continuous ?? false;
+			newel.data('continuous',contProp);
 			if (typeof(profileCurrent)!='undefined'){
 				newel.data('prof',self['Profiles'][profileCurrent].pointarr);
 			}
@@ -758,7 +902,7 @@ $(document).ready(function() {
 		let groupsfly=flylist.find('.list-group-item').eq(groupnum);
 		groupsfly.append(newel);
 	}
-	function placebtn(x,y,num,tname,thide=1,onegroup,bonusClass=''){
+	function placebtn(x,y,num,tname,thide=1,onegroup,bonusClass='',pathNum=false){
 		var flylist=$('#flylist');
 		var tmpbtn=$('#tmpbtn');
 		var mainpic=$('#mainpic');
@@ -771,6 +915,9 @@ $(document).ready(function() {
 		newel.attr('title',  tname );
 		newel.addClass('cg'+onegroup);
 		newel.data('group',onegroup);
+		if (profPathOn && pathNum!==false){
+			newel.data('pathNum',pathNum);
+		}
 		if (bonusClass.length){
 			newel.addClass(bonusClass);
 		}
@@ -778,17 +925,6 @@ $(document).ready(function() {
 			newel.addClass('hide');
 		}
 		mainpic.append(newel);
-	}
-	function addslashes( str ) {
-		var slash='\\';
-		//return (str + '').replace(/[\\"']/g, '\\$&').replace(/\u0000/g, '\\0');
-		//return str.replace('/(["\'\])/g', "\\$1").replace('/\0/g', "\\0");
-		//return str.replace(/(["'\/])/g, slash.charAt(0)+"$1");
-		//проблема только при переводе
-		//str=str.replace(/\/'/g, slash+"$1");
-		return str.replace(/\\'/g, "'").replace(/(')/g, slash+"$1");
-		//.replace(/[']/g, slash);
-		//return str.replace(/[']/g, slash);
 	}
 	$('#flyProf .fpCont').on('click',function(event){
 		//у мобильных будет без ctrl
@@ -802,63 +938,13 @@ $(document).ready(function() {
 			$(this).siblings('.maingroups').toggleClass('hide');
 		}
 	});
-	function drawpoint(tmppoint,ptarr,nindex){
-		//для вывода в файл settings, формирует массив точек старой карты
-		ptprops='';
-		for (prop in self[Profiles[nindex].pointarr][tmppoint]) {
-			if (prop=='PointIndex'){continue;}
-			if (prop=='Name'){
-				self[Profiles[nindex].pointarr][tmppoint][prop]=addslashes(self[Profiles[nindex].pointarr][tmppoint][prop]);
-			}
-			ptprops+='\t\t';
-			ptprops+='\''+prop+'\' : \''+self[Profiles[nindex].pointarr][tmppoint][prop]+'\','+"\n";
-		}
-		return '\t{'+"\n"+ptprops+'\t},'+"\n";
-	}
-	function drawpointCur(tmppoint,nindex,el){
-		//для вывода в файл settings, формирует массив точек текущей карты
-		//group=el.data('group');
-		let elemmap=$(el);
-		ptprops='';
-		for (prop in self[Profiles[nindex].pointarr][tmppoint]) {
-			if (prop=='PointIndex'){continue;}
-			if (prop=='Name'){
-				self[Profiles[nindex].pointarr][tmppoint][prop]=addslashes(elemmap.attr('title'));
-			}
-			if (prop=='CoordX'){
-				self[Profiles[nindex].pointarr][tmppoint][prop]=elemmap.css('left');
-			}
-			if (prop=='CoordY'){
-				self[Profiles[nindex].pointarr][tmppoint][prop]=elemmap.css('top');
-			}
-			/*if (prop=='Groups'){
-				self[Profiles[nindex].pointarr][tmppoint][prop]=pointsarr[tmppoint].Groups;
-			}*/
-			ptprops+='\t\t';
-			ptprops+='\''+prop+'\' : \''+self[Profiles[nindex].pointarr][tmppoint][prop]+'\','+"\n";
-		}
-		return '\t{'+"\n"+ptprops+'\t},'+"\n";
-	}
-	/*function drawpointCur(el,group){
-		//для вывода в файл settings, формирует массив точек текущей карты
-		var elemmap=$(el);
-		var curbtn='';
-		if (typeof(group)=='undefined' || group=='undefined'){
-			group=el.data('group');
-		}
-		curbtn+="\t"+'{'+"\n";
-		curbtn+="\t\t"+"'Name':'"+addslashes(elemmap.attr('title'))+"',"+"\n";
-		curbtn+="\t\t"+"'CoordX':'"+elemmap.css('left')+"',"+"\n";
-		curbtn+="\t\t"+"'CoordY':'"+elemmap.css('top')+"',"+"\n";
-		curbtn+="\t\t"+"'Groups':'"+"["+group+"]',"+"\n";
-		curbtn+="\t"+'},'+"\n";
-		return curbtn;
-	}*/
 	$('#flylist > .container > h2').dblclick(function(event){
 		var curtext='',alton=0;
 		var customStyles=[];
 		var elh2=$(this);
 		let newGlobhist=[]; //временный массив истории для сортировки
+		let shifton=0;
+		let histGroups={}; //затрагиваемые профили в истории
 		
 		//добавляем постоянные линии в профиль
 		if (arrPLines.length){
@@ -867,6 +953,10 @@ $(document).ready(function() {
 		if (event.altKey){
 			//сортируем массив ключей профиля в историческом порядке
 			alton=1;
+		}
+		if (event.shiftKey){
+			shifton=1;
+			//особый режим, не только сортирует точки по истории, но и создает переменные пути pathNum и затронутые группы pathGroup
 		}
 		//массив соответствий группы и ид
 		var arrgroup={};
@@ -877,41 +967,65 @@ $(document).ready(function() {
 			flylist=$('#flylist .maingroups .list-group-item:eq('+groupi+') .list-group-item-text');
 			flylist.each(function(){let thisid=$(this).data('id'); if (thisid!=undefined){arrgroup[thisid] = groupi;} });
 		}
-		var tmpval='';
-		var tmpproftext='';
-		//старые профили
-		//Полный вывод
-		var tmpprof={};
-		var profhead='';
+		//быстро делаем хэш массив для определениея номера по масссиву точек
+		let pointProf={};
+		for (nindex in Profiles) {
+			pointProf[Profiles[nindex].pointarr]=nindex;
+		}
+		
 		if (alton){
+			//заранее заполняем pathNum
+			if (shifton) {
+				let oldLink,oldVal,oldProf;
+				let shiftNum=0;//смещение от пропуска
+				for (tmppoint in globhist) {
+					oldLink = globhist[tmppoint];
+					oldProf=oldLink.split(profSym)[1];
+					oldValPre=oldLink.split(profSym)[0];
+					oldVal=Number(oldValPre.replace(preId,''))-Profiles[pointProf[oldProf]].StartIndex;
+					//добавляем ключ, название точек карты
+					histGroups[oldProf]=1;
+					
+					if (self[oldProf][oldVal]!==null){
+						self[oldProf][oldVal].pathNum=(Number(tmppoint)-shiftNum).toString(); //для путевой точки без разницы будет ли пропуск
+					}
+					else
+					{
+						//правильное смещение путевого номера если точка удалена
+						shiftNum+=1;
+					}
+				}
+			}
 			//сортируем массив ключей профиля в историческом порядке
 			var arrsort=[];
 			for (nindex in Profiles) {
+				//console.log('in prof num '+nindex+' '+Profiles[nindex].pointarr+' len '+self[Profiles[nindex].pointarr].length);
 				tmpsort=Object.keys(self[Profiles[nindex].pointarr]);
 				//дополняем
 				for (tmppoint in tmpsort) {
 					tmpsort[tmppoint]=preId+(Number(tmpsort[tmppoint])+Profiles[nindex].StartIndex)+profSym+Profiles[nindex].pointarr;
 				}
 				//сортируем индексы
-				//инвертируем в случае отсутствия значения в истории - те, которых нет в истории сдвинутся вперед
-				//если и будут дубли в истории то их номер будет согласно первому вхождению индекса в истории
-				//2-3, -(-1-3)=4,-(2--3)=5,-(-1--1)=0, числа положительные, значит большие и пойдут в конец массива
-				tmpsort.sort((a, b) => ((globhist.indexOf(a)<0 || globhist.indexOf(b)<0)?-(globhist.indexOf(a) - globhist.indexOf(b)):(globhist.indexOf(a) - globhist.indexOf(b))));
-				//Переделываем историю
-				/*for (tmppoint in tmpsort) {
-					//а тут дубли нежелательны т.к. сбросит всю историю, это единственный косяк
-					tmppos=globhist.indexOf(tmpsort[tmppoint]);
-					if (tmppos>=0){
-						//А тут история перестраивается обратно
-						newGlobhist[tmppos]=preId+(Number(tmppoint)+Profiles[nindex].StartIndex)+profSym+Profiles[nindex].pointarr;
-					}
-				}*/
-				for (tmppoint in globhist) {
-					const oldVal = globhist[tmppoint];
-					const newIndex = tmpsort.indexOf(oldVal); // Ищем позицию в новом порядке
-					const newValus=preId+(newIndex+Profiles[nindex].StartIndex)+profSym+Profiles[nindex].pointarr;
-					newGlobhist.push(newValus); // Сохраняем индекс
-				}
+				//элементы, которых нет в globhist, окажутся в самом конце отсортированного массива.
+				//tmpsort.sort((a, b) => ((globhist.indexOf(a)<0 || globhist.indexOf(b)<0)?-(globhist.indexOf(a) - globhist.indexOf(b)):(globhist.indexOf(a) - globhist.indexOf(b))));
+				//как более понятный вариант
+				tmpsort.sort((a, b) => {
+					let indexA = globhist.indexOf(a);
+					let indexB = globhist.indexOf(b);
+					
+					if (indexA === -1 || a===null) indexA = globhist.length;
+					if (indexB === -1 || b===null) indexB = globhist.length;
+					
+					return indexA - indexB;
+				});				
+				
+				//мы переместили точки в данном профиле.
+				//для путевого листа нам надо понять какие номера каким значениям соответствуют
+				//чтобы понять к каким точкам какой номер принадлежит
+				//чтобы при перестановке его сразу определять и проставлять
+				//тут либо делать отдельный массив, либо заранее проставлять
+				//Переделываем историю - возмоно зря, т.к. тут для переделки составляется новый массив со всеми данными старого массива то как позиция изменилась в новом и так для каждого профиля
+				//правильно ли она переделывается если по сути там для каждого профиля добавляются точки из всей истории либо 0 (-1 + стандартный индекс 1)
 				//удаляем дополнения
 				for (tmppoint in tmpsort) {
 					tmpsort[tmppoint]=(Number(tmpsort[tmppoint].split(profSym)[0].replace(preId,''))-Profiles[nindex].StartIndex);
@@ -921,97 +1035,103 @@ $(document).ready(function() {
 			}
 			//на выходе получаем массив нужного профиля с индексами в нужном порядке
 			//update history
-			setCookie(historyName,JSON.stringify(newGlobhist),{expires:60*60*24*30,path:'/'})
+			//setCookie(historyName,JSON.stringify(newGlobhist),{expires:60*60*24*30,path:'/'})
 		}
+		
 		//Собираем профили и старые и текущий
-		for (nindex in Profiles) {
-			tmpproftext='';
-			for (prop in Profiles[nindex]) {
-				let tmpval=Profiles[nindex][prop];
-				let origTmpVal=Profiles[nindex][prop]; //const
-				if (typeof(tmpval)=='undefined'){
-					//хотя-бы пустой массив
-					tmpval='';
+		let newProfiles = JSON.parse(JSON.stringify(Profiles)); //делаем клон
+		if (alton && shifton) {
+			//добавляем pathGroup в профиль
+			let arrProfGroup=Object.keys(histGroups);
+			for (nindex in newProfiles) {
+				let result = arrProfGroup.indexOf(newProfiles[nindex].pointarr);				
+				if (result!==false){
+					//прямое участие данного профиля
+					newProfiles[nindex].pathGroup=newProfiles[profileIndex].pointarr;
 				}
-				tmpval=tmpval.toString().replace(/\t\t/g,String.fromCharCode(92)+"\n\t\t");
-				if (Array.isArray(origTmpVal)){
-					//GpoupList
-					tmpproftext+='\t\t';
-					tmpproftext+="'"+prop+"':"+JSON.stringify(origTmpVal).replaceAll('"','\'')+","+"\n";
-					if (prop=='GpoupList'){
-						//origTmpVal - массив, перебор origTmpVal
-						origTmpVal.forEach(function(item, i, arr) {
-							//alert( i + ": " + item + " (массив:" + arr + ")" );
-							if (item.indexOf('{!style=')>=0){
-								var StyleName=item.slice(item.indexOf('{!')+2+6,-1);
-								customStyles.push(StyleName);
-							}
-						});
+			}
+		}
+		
+		//текущая карта отправляется наверх
+		if (profileIndex>=0 && profileIndex < newProfiles.length) {
+			//потому что метод splice() возвращает массив удалённых элементов (даже если удалён всего один), а квадратные скобки [item] — это деструктуризация массива, которая сразу достаёт из него первый элемент.
+			const [item] = newProfiles.splice(profileIndex, 1); // вырезаем элемент
+			newProfiles.unshift(item); // вставляем в начало (индекс 0)			
+		}
+		
+		let arrPoints=[];
+		for (const profile of Profiles) {
+			//for (nindex in Profiles) {}
+			//формируем arrPoints - массив названий массивов точек
+			/*if (Profiles[nindex].pointarr){
+				arrPoints.push(Profiles[nindex].pointarr);
+			}*/
+			if (profile?.pointarr) {
+				arrPoints.push(profile.pointarr);
+			}			
+		}
+		
+		// Генерация кода массива точек
+		let pointsCodeBlocks = arrPoints.map((arrName, indexPt) => {
+			//console.log('in pointsCodeBlocks num '+indexPt+' '+arrName+' len '+self[Profiles[indexPt].pointarr].length);
+			//pointarr одного профиля
+			let newPoints = [];
+			
+			// текущую карту вставляем данные извне
+			if (profileIndex == indexPt) {
+				//не перемещаем, просто заполняем
+				let flylistCircle = $('#mainpic .mycircle');
+				flylistCircle.each(function() {
+					const el = $(this);
+					const ptIndex = el.data('id') - Profiles[profileIndex].StartIndex;
+					if (self[arrName] && self[arrName][ptIndex]!==null && self[arrName][ptIndex]) {
+						self[arrName][ptIndex]["Name"] = el.attr('title');
+						self[arrName][ptIndex]["CoordX"] = el.css('left');
+						self[arrName][ptIndex]["CoordY"] = el.css('top');
+					}					
+				});
+			}
+			
+			// Если есть alt — сортируем
+			if (alton) {
+				for (const tmppoint of arrsort[indexPt]) {
+					let curPoint = self[arrName][tmppoint];
+					if (tmppoint>=self[arrName].length){
+						console.error('границы массива групп превышена');
 					}
-				}
-				else if (isNaN(tmpval)){
-					tmpproftext+='\t\t';
-					tmpproftext+="'"+prop+"':'"+tmpval+"',"+"\n";
-				}
-				else
-				{
-					tmpproftext+='\t\t';
-					tmpproftext+="'"+prop+"':"+tmpval+","+"\n";
-				}
+					if (curPoint!==null){
+						newPoints.push(curPoint);
+					}
+					/*else
+						{
+						console.log('null');
+						console.debug();
+					}*/
+				}			
+				} else {
+				const cleanArray = self[arrName].filter(item =>{
+					return item !== null
+				});
+				newPoints = JSON.parse(JSON.stringify(cleanArray));
 			}
-			//текущая карта отправляется наверх
-			if  (nindex==profileIndex){
-				profhead="\n\t"+'{'+"\n"+tmpproftext+'\t},'+profhead;
-			}
-			else
-			{
-				profhead+="\n\t"+'{'+"\n"+tmpproftext+'\t},';
-			}
-			//getall old points, старые точки
-			ptarr='';
-			if (alton){
-				for (tmppoint in arrsort[nindex]) {
-					ptarr+=drawpoint(arrsort[nindex][tmppoint],ptarr,nindex);
-				}
-			}
-			else{
-				for (tmppoint in self[Profiles[nindex].pointarr]) {
-					ptarr+=drawpoint(tmppoint,ptarr,nindex);
-				}
-			}
-			tmpprof[nindex]='var '+Profiles[nindex].pointarr+'=['+"\n"+ptarr+'];'+"\n";
+			
+			
+			return `var ${arrName} = ${JSON.stringify(newPoints, null, '\t')};`;
+		});
+		
+		// Точки текущей карты помещаются в конец
+		if (profileIndex>=0 && profileIndex < pointsCodeBlocks.length) {
+			//потому что метод splice() возвращает массив удалённых элементов (даже если удалён всего один), а квадратные скобки [item] — это деструктуризация массива, которая сразу достаёт из него первый элемент.
+			const [item] = pointsCodeBlocks.splice(profileIndex, 1); // вырезаем элемент
+			pointsCodeBlocks.push(item); // вставляем в начало (индекс 0)			
 		}
-		curtext+='var Profiles=['+profhead+"\n"+']'+"\n\n";
-		//Текущий профиль, точки
-		var curbtn='';
-		flylist=$('#mainpic .mycircle');
-		//собираем точки
-		if (alton){
-			for (tmppoint in arrsort[profileIndex]) {
-				el=flylist.filter('#'+preId+(Profiles[profileIndex].StartIndex+arrsort[profileIndex][tmppoint]));
-				curbtn+=drawpointCur(arrsort[profileIndex][tmppoint],profileIndex,el);
-			}
-		}else
-		{
-				//потом переделать на поиск по pointarr, когда туда будут заноситься новые точки
-				flylist.each(function(){
-				el=$(this);
-				ptIndex=el.data('id')-1;
-				curbtn+=drawpointCur(ptIndex,profileIndex,el);
-			});
-		}
-		//no data
-		if (Profiles[profileIndex]!=undefined){
-			curbtn='var '+Profiles[profileIndex].pointarr+'=['+"\n"+curbtn+'];'+"\n";
-		}
-		tmpprof[profileIndex]=curbtn;
-		for (profindex in tmpprof) {
-			if (profindex!=profileIndex){
-				curtext+=tmpprof[profindex];
-			}
-		}
-		//Точки текущей карты помещаются в конец
-		curtext+=tmpprof[profileIndex];
+		
+		//конечный текст curtext (finalCode)
+		curtext+=`var Profiles = ${JSON.stringify(newProfiles, null, '\t')};\n\n`;
+		
+		//записываем массив точек всех карт
+		curtext += pointsCodeBlocks.join('\n\n');
+		
 		//добавляем стили если они есть
 		if (customStyles.length){
 			//обрезаем стили
@@ -1033,6 +1153,7 @@ $(document).ready(function() {
 		).catch(e => {
 			console.log(e);
 			lastClip=curtext;
+			console.log('view in lastClip');
 		});
 		return false;
 	});
@@ -1042,7 +1163,7 @@ $(document).ready(function() {
 		//var x = event.which || event.keyCode;
 		//var key = event.which || event.keyCode;
 		var key = event.keyCode;
-		var el=$(event.target);
+		//var el=$(event.target);
 		if (key>15 && key<19){
 			return;
 		}
@@ -1074,11 +1195,23 @@ $(document).ready(function() {
 		}
 		if (typeof(routeShow)!='undefined' && routeShow){
 			let changes=0;
-			if (key==usedKeys['drawDec']){	
+			
+			//роуты не только включены, но и есть диалог
+			let objPopupTitle=document.querySelector('.popupTitle');
+			if (objPopupTitle!=null){
+				//тут пропуск диалога, универсальный ответ да
+				if (key === 32) {
+					//пробел
+					popupDone(objPopupTitle);
+				}
+			}
+			if (key==usedKeys['drawDec']){
 				//open bracket	219	[
 				if (defRouteCount>3){
 					defRouteCount-=1;
 					changes=1;
+					}else{
+					event.preventDefault();
 				}
 			}
 			if (key==usedKeys['drawInc']){	
@@ -1087,12 +1220,14 @@ $(document).ready(function() {
 				if (defRouteCount<maxCnt){
 					defRouteCount+=1;
 					changes=1;
+					}else{
+					event.preventDefault();
 				}
 			}
 			if (changes){
 				event.preventDefault();
 				DeleteRoute();
-				CreateRoute();
+				CreateRoute('resize');
 				return;
 			}
 			//если не было изменений, то проверка продолжается
@@ -1142,6 +1277,7 @@ $(document).ready(function() {
 				obj.css('top',(objtop+1)+'px');
 				break;
 			}
+			refreshTGuides(obj);
 		}
 		if (key==usedKeys['keymove']){
 			//keymove (k)
@@ -1158,9 +1294,15 @@ $(document).ready(function() {
 		}
 		if ((key==usedKeys['routeShow'])  ){
 			//routeShow (r)
-			console.log('routeshow');
-			(routeShow)?DeleteRoute():CreateRoute(1)
 			routeShow=1-routeShow;
+			console.log('routeshow');
+			//удаляем стрелки маршрута
+			(routeShow)?CreateRoute('new'):DeleteRoute();
+			//также удаляем диалог
+			if (dlgShow){
+				document.querySelector('.popupTitle')?.remove();
+			}
+			
 			$('#flycMenu .list-group-item-text[data-action="routeShow"]').toggleClass('active');
 			event.preventDefault();
 			return;
@@ -1175,8 +1317,10 @@ $(document).ready(function() {
 			return;
 		}		
 	})
+	
 	//событие устарело и желательно его избегать.
 	//$('body').add('#mainpic').keypress(function(event){})
+	
 	$('#flyaoMenu .list-group-item .savemap').on('click',(event)=>{
 		var el=$(event.target);
 		if (!el.hasClass('active')){
@@ -1311,17 +1455,27 @@ $(document).ready(function() {
 			//маршрут включен и это двигается центральная картинка или точка маршрута, обновляем позиции
 			//refreshRoute();
 			DeleteRoute();
-			CreateRoute();
+			CreateRoute('removeIgnore');
 		}
 		event.preventDefault();
 	});
+	$('#flyaoMenu .list-group-item .showRdlg').on('click',function(e){
+		//быстрые действия: показ диалога 
+		//Получаем новый маршрут
+		if (routeShow){
+			let routes=GetCurRoute();
+			let firstId;
+			if (routes.options.firstHist){
+				firstId=routes.curRoute.eq(1);
+			}
+			else{
+				firstId=routes.curRoute.eq(0);
+			}
+			showWndDesc(firstId[0].title,firstId[0]);
+		}
+	});		
 	$('#flyaoMenu .list-group-item .flipmaps').on('click',(event)=>{
 		//переворачиваем карты
-		//+Внешне надо только их перевернуть
-		//+В памяти их надо тоже перевернуть
-		//+меняем номер загруженной карты
-		//+в историю - не лезем, там нет номеров карт
-		//переворачиваем в памяти
 		newProfArr=[];
 		curMap={};
 		for (nindex in Profiles) {
@@ -1438,6 +1592,15 @@ $(document).ready(function() {
 		//скрываем группы
 		$('#flylist .maingroups').toggleClass('hide');
 	}
+	function paintActions(arrActions){
+		if (Array.isArray(arrActions)) {
+			arrActions.forEach(function(action){
+				if (self[action]){
+					document.querySelector('#flycMenu .list-group-item-text[data-action='+action+']').classList.add('active');
+				}
+			});
+		}
+	}
 	$('#flycMenu .list-group-item-text').on('click',function(event){
 		let zobj=this.dataset.action;
 		let el=$(this);
@@ -1469,7 +1632,7 @@ $(document).ready(function() {
 			}
 			if (zobj=='routeShow'){
 				//строим маршрут
-				CreateRoute(1);
+				CreateRoute('new');
 			}
 			if (zobj=='drawLines'){
 				//рисуем направляющие линии
@@ -1693,46 +1856,120 @@ $(document).ready(function() {
 			element.classList.add('hide');
 		});
 	}
-	function CreateRoute(first=0){
-		//Получаем новый маршрут
+	function getNextPoint(curMap,curPointNum,returnObj=false){
+		let nextPointNum;
+		if (curPointNum != null) {
+			let nextIndex=keysPath.indexOf(curPointNum)+1;
+			if (nextIndex>=keysPath.length){return false;}
+			nextPointNum=keysPath[keysPath.indexOf(curPointNum)+1];
+			if (returnObj){
+				return arrPointPath[curMap][nextPointNum];
+			}
+			else
+			{
+				return arrPointPath[curMap][curPointNum] !=arrPointPath[curMap][nextPointNum];
+			}
+		}
+		return false;
+	}
+	function getNextProf(lastHist0){
+		let curMap=self['Profiles'][profileIndex].pointarr;
+		if (profPathOn && globhist!==null && globhist.length){
+			let elPoint=getNextPoint(curMap,$('#'+lastHist0).data('pathNum'),returnObj=true);
+			if (elPoint){
+				//const profIndex=self['Profiles'].findIndex(item => item.pointarr === elPoint);
+				return elPoint;
+			}
+		}
+		return false;
+	}
+	function CreateRoute(action=''){
+		//это стандартный маршрут
+		//если даже роуты пустые (они могут быть игнором), а вот если есть история, её надо проверить.
+		let curMap=self['Profiles'][profileIndex].pointarr;
+		
+		if (profPathOn && globhist.length>0){
+			let lastHist=globhist[globhist.length-1].split(profSym);
+			const nextProf=getNextProf(lastHist[0]); //текущая карта и номер текущей точки
+			//обязательно указываем что переход с текущей карты, а то глюки начинаются (переключения с других карт или постоянный переход с текущей карты на текущую)
+			if (nextProf!==false && lastHist[1]==curMap && lastHist[1]!=nextProf){
+				//значит переход на другую карту
+				//при переходе удаляем ид точки диалога чтобы при открытии на новой карте, он случайно не закрылся
+				const el=document.querySelector('.popupTitle');
+				if (el){delete el.dataset.id;}
+				const profIndex=self['Profiles'].findIndex(item => item.pointarr === nextProf);
+				let obj=$('#flyProf .mainfly .list-group-item:not(.custom)').eq(profIndex);
+				obj.click();
+				return;
+			}
+		}
+		
+		
 		var routes=GetCurRoute();
+		
+		if (!routes.curRoute.length){return;}
+		
 		let firstId=routes.curRoute.eq(0);
 		//если первый - история
-		if (firstId.hasClass('hide')){
-			firstId=routes.curRoute.eq(1);
+		if (routes.curRoute.length>1){
+			if (firstId.hasClass('hide')){
+				firstId=routes.curRoute.eq(1);
+			}
 		}
 		var prevElem=null;
 		var tmphide=[];
+		
 		//центрируем если в первый раз
-		if (first){
+		if (action=='new' || action=='dlgcont'){
 			centerOnMap(firstId);
-		}
-		/*
-			path:
-			straight
-			arc
-			fluid - default
-			magnet
-			grid
-		*/
+			//восстанавливаем диалог пути
+			if (dlgShow || detMob || action=='dlgcont'){
+				//закроем старый, закрывает старый автоматом
+				//в первый раз и это мобильный, показываем popup
+				//откроем новый
+				showWndDesc(firstId[0].title,firstId[0]);
+			}
+		}		
+		
 		//Стоим новые маршруты
+		let iStart=self["Profiles"][profileIndex].StartIndex, lineOptions={},stopRoute=false,floatUp=false;
+		let curPointNum,nextPointNum;
 		routes.curRoute.each(function(){
+			if (stopRoute){
+				floatUp=true;
+				stopRoute=false;
+			}
+			
+			//т.к. текущий элемент это не тот, от которого стрелка, а куда идет стрелка, то тут всё правильно
+			//проверяем на пустоту и undefined
+			if (profPathOn && !floatUp && getNextPoint(curMap,$(this).data('pathNum'))){
+				//карты не равны значит уход на другую карту
+				stopRoute=true;
+			}
+			
 			if (prevElem){
+				//проверяем по ид саму точку
 				if (prevElem.classList.contains('hide')){
 					//открываем чтобы построить маршрут, если точка из истории
 					tmphide.push(prevElem);
 					prevElem.classList.remove('hide');
 				}
-				RouteLines.push(new LeaderLine(
-					{start:prevElem,end:this,dropShadow: true,path:'straight',gradient: true,startPlugColor: '#ded35d',endPlugColor:'#E67146',color:'#FF7F4F'}
-				));
+				lineOptions={start:prevElem,end:this,dropShadow: true,path:'straight',gradient: true,startPlugColor: '#ded35d',endPlugColor:'#E67146',color:'#FF7F4F'};
+				if (stopRoute){
+					lineOptions.endPlug='disc';
+				}
+				if (floatUp){
+					lineOptions.startPlug='disc';
+				}
+				RouteLines.push(new LeaderLine(lineOptions));
+				if (floatUp){
+					floatUp=false
+				}
 			}
 			prevElem=this;
 		});
-		//в первый раз и это мобильный, показываем popup
-		if (first && detMob){
-			showWndDesc(firstId[0].title,firstId[0]);
-		}
+		
+		
 		//скрываем
 		tmphide.forEach(function(element){
 			element.classList.add('hide');
@@ -1741,28 +1978,121 @@ $(document).ready(function() {
 	function GetCurRoute(){
 		//вычитаем игнор лист
 		var ignoreList=[];
+		let curRoute;
+		let globCircle=$('#mainpic .mycircle');
+		const indexStart=self['Profiles'][profileIndex].indexStart;
+		let pointRoute=[];
+		
 		//игнор лист
 		if (globIgnore && globIgnore.length){
 			globIgnore.forEach(function(element){  let arrelem=element.split(profSym);if (arrelem[1]==self['Profiles'][profileIndex].pointarr){ ignoreList.push('#'+preId+arrelem[0]);} });
 		}
-		//вычисляем маршрут
-		var curRoute=$('#mainpic .mycircle').not('.hide').not(ignoreList.join(',')).slice(0,defRouteCount);
+		//вычисляем маршрут slice defRouteCount - ограничение
+		curRoute=globCircle.not('.hide').not(ignoreList.join(',')).slice(0,defRouteCount);
+		//combinedObj
 		var options={};
 		//добавляем историю
 		if (globhist!==null && globhist.length){
 			var lastHist=globhist[globhist.length-1].split(profSym);
-			//и если это текущий профиль то добавляем элемент в список
+			//и если это текущий профиль то добавляем элемент в список, т.к. элемент должен быть на текущей карте.
 			if (lastHist[1]==self['Profiles'][profileIndex].pointarr){
 				var dataIdFull=lastHist[0]+profSym+self['Profiles'][profileIndex].pointarr;
-				//Проверка если в игнор листе
-				if (globIgnore && !globIgnore.includes(dataIdFull)){
-					curRoute=jQuery.merge($('#'+lastHist[0]),curRoute)
-					options.firstHist=1;
-				}
+				//Проверка если в игнор листе, тут нет особого смысла, т.к. это история
+				curRoute=jQuery.merge($('#'+lastHist[0]),curRoute)
+				options.firstHist=1;
 			}
 		}
-		return {curRoute:curRoute,options:options};
+		return {curRoute:curRoute,options:options,pointRoute:pointRoute};
 	}
+	function refreshTGuides(target=null){
+		let dataids=[];
+		if (!target || target.tagName=="IMG"){
+			//глобальное обновление
+			dataids=Object.keys(arrBindLines);
+		}
+		else
+		{
+			dataids.push($(target).data('id'));
+		}
+		if (dataids.length){
+			//для каждой точки
+			dataids.forEach(function(index){
+				if (arrBindLines[index]){
+					//для каждой записи
+					arrBindLines[index].forEach(function(iLine){
+						iLine.position();
+					})
+				}
+			})
+		}
+	}
+	
+	$('#tmpContMenu .list-group-item .drawtguides').on('click',function(e){
+		//контекстное меню точки: нарисовать направляющие
+		const parentel=$(this).closest('#tmpContMenu');
+		const dataid=parentel.data('itemId');
+		
+		if (!dataid){console.log('no point id');}
+		
+		let el=document.querySelector('#'+preId+dataid);
+		let  curscale=Profiles[profileIndex].zoom;
+		//const elContinuous=el.find('.addContinuous');
+		//elContinuous.removeClass('active');
+		
+		if (dataid && el && !el.classList.contains('hide')){
+			let ActiveState=this.classList.contains('active');
+			
+			if (ActiveState){
+				//вкл. - выкл.
+				if (arrBindLines[dataid]){
+					arrBindLines[dataid].forEach(function(iLine){
+						iLine.remove();
+					})
+					delete arrBindLines[dataid];
+					//выключаем индикатор
+					this.classList.remove('active');
+				}
+			}
+			else
+			{
+				let lineColor = document.querySelector('.drawingTools .setColors .back .mark')?.dataset.color || "#fff";
+				let sizelen=document.querySelector('body').getBoundingClientRect().width;
+				let clientWidth=el.clientWidth*curscale;
+				let clientHeight=el.clientHeight*curscale;
+				
+				let elStart=LeaderLine.pointAnchor(el, {x: -sizelen/2, y: 0});
+				let elend=LeaderLine.pointAnchor(el, {x: sizelen/2, y: 0});
+				let line1=new LeaderLine({start:elStart,end:elend,path:'straight',color:lineColor,dash: true,endPlug:'behind',size:1,});
+				
+				elStart=LeaderLine.pointAnchor(el, {x: -sizelen/2, y: clientHeight});
+				elend=LeaderLine.pointAnchor(el, {x: sizelen/2, y: clientHeight});
+				let line3=new LeaderLine({start:elStart,end:elend,path:'straight',color:lineColor,dash: true,endPlug:'behind',size:1,});
+				
+				
+				elStart=LeaderLine.pointAnchor(el, {x: 0, y: -sizelen/2});
+				elend=LeaderLine.pointAnchor(el, {x: 0, y: sizelen/2});
+				let line2=new LeaderLine({start:elStart,end:elend,path:'straight',color:lineColor,dash: true,endPlug:'behind',size:1,});
+				
+				elStart=LeaderLine.pointAnchor(el, {x: clientWidth, y: -sizelen/2});
+				elend=LeaderLine.pointAnchor(el, {x: clientWidth, y: sizelen/2});
+				let line4=new LeaderLine({start:elStart,end:elend,path:'straight',color:lineColor,dash: true,endPlug:'behind',size:1,});
+				
+				arrBindLines[dataid]=[];
+				arrBindLines[dataid].push(line1);
+				arrBindLines[dataid].push(line2);
+				arrBindLines[dataid].push(line3);
+				arrBindLines[dataid].push(line4);
+				//включаем/выключаем индикатор
+				this.classList.add('active');
+			}
+		}
+		else{
+			console.log('object hidden');
+		}
+		//убираем меню
+		parentel.toggleClass('hide');
+	});
+	
 	$('#tmpContMenu .list-group-item .chgroup').on('click',function(e){
 		//старый номер группы
 		var parentel=$(this).closest('#tmpContMenu');
@@ -1856,7 +2186,7 @@ $(document).ready(function() {
 			//маршрут включен и это двигается центральная картинка или точка маршрута, обновляем позиции
 			//refreshRoute();
 			DeleteRoute();
-			CreateRoute();
+			CreateRoute('addIgnore');
 		}
 		event.preventDefault();
 		parentel.addClass('hide');
@@ -1888,17 +2218,19 @@ $(document).ready(function() {
 	$('#tmpContMenu .list-group-item .delpoint').on('click',function(e){
 		//удаляем точку на карте
 		//старый номер группы
+		let startEl=Profiles[profileIndex].StartIndex;
 		var parentel=$(this).closest('#tmpContMenu');
 		var numi=parentel.data('itemId');
 		var el=$('#'+preId+numi);
 		if (el.length){
 			//удаляем саму точку на карте
 			el.remove();
+			
 			//удаляем запись в списке групп
 			var tmpGroup;
 			//ищем прошлую группу в pointsarr по номеру и от туда берем номер группы
 			try {
-				tmpGroup=$.parseJSON(pointsarr[numi-1].Groups);
+				tmpGroup=$.parseJSON(pointsarr[numi-startEl].Groups);
 				tmpGroup=(tmpGroup.length)?tmpGroup[0]:0;
 			}
 			catch(e) {
@@ -1914,8 +2246,15 @@ $(document).ready(function() {
 					return false; //break;
 				}
 			});
+			//удаляем её из истории
+			//удаляем из общего массива 
+			//или если эта текущая карта - из данных текущей точки если это будет Null или undefinded, проработать такой вариант чтобы не вызывал ошибок
+			//т.к. мы удаляем на данной карте, то удаляем в массиве точек текущей карты
+			//console.log(self[Profiles[profileIndex].pointarr][numi].Name);
+			self[Profiles[profileIndex].pointarr][numi-startEl]=null;
+			
+			//закрываем меню
 			parentel.toggleClass('hide');
-			//удаляем её из истории - не сильно надо.
 		}
 	});
 	$('#mainpic').on('touchstart',function(e){
@@ -1951,7 +2290,9 @@ $(document).ready(function() {
 			tapCount = 0;
 			}, 300); // Таймаут между кликами
 		}*/
-		if (event.target.className.indexOf('mycircle')>=0){mapcircle=1;}
+		//мы нажали на точку
+		if (event.target.classList.contains('mycircle') && !event.target.classList.contains('hide') ){mapcircle=1;}
+		
 		if (event.shiftKey && mapcircle==1 && !gsize){
 			var el=event.target;
 			var elem=$(el);
@@ -1974,11 +2315,12 @@ $(document).ready(function() {
 			}, 50,el,elem,desc); // Короткая задержка в 50мс
 		}
 		else if(event.ctrlKey && mapcircle==1 && !gsize){
-			//Меняем группу, не меняем, будем выводить меню с выбором
+			//Показ меню точки
 			let el=$('#tmpContMenu');
 			let elh=el.outerHeight();
 			let menuheight=0;
-			const elId=parseInt($(event.target).attr('id').replace( /[^\d]/g, "" ));
+			//const elId=parseInt($(event.target).attr('id').replace( /[^\d]/g, "" ));
+			const elId=$(event.target).data('id');
 			el.toggleClass('hide');
 			el.css('left',event.pageX+'px');
 			menuheight=event.pageY;
@@ -1995,6 +2337,19 @@ $(document).ready(function() {
 				if (pointsarr[elId-1].continuous){
 					elContinuous.addClass('active');
 				}
+				else
+				{
+					elContinuous.removeClass('active');
+				}
+			}
+			//добавляем индикатор направляющих
+			const elDrawtguides=el.find('.drawtguides');
+			if (arrBindLines[elId]){
+				elDrawtguides.addClass('active');
+			}
+			else
+			{
+				elDrawtguides.removeClass('active');
 			}
 		}
 		if (event.ctrlKey && mapcircle==0){
@@ -2229,7 +2584,7 @@ $(document).ready(function() {
 				mainpic=maptarget;
 			}
 			else if (circlept==1){
-				//круг пунктирный
+				//круг-квадрат подсказка
 				mainpic=maptarget;
 				var inwnd=inWindow(maptarget,$('#mainpic .mycircle').not('.hide'));
 				if (inwnd.length){
@@ -2337,7 +2692,7 @@ $(document).ready(function() {
 				}
 				else
 				{
-					//тоже mapcircle, но не глобальное
+					//тоже mapcircle, но уже глобальное
 					//Корректировка на основе zoom
 					if (mapcircle){
 						curscale=scaleX;
@@ -2350,6 +2705,8 @@ $(document).ready(function() {
 						mainpic.css('top',cy+'px');
 						//Также обновляем временные линии (даже если не включены маршруты)
 						refreshDirectrix();
+						//обновляем позиции направляющих если они есть
+						refreshTGuides(event.target);
 					}
 					if (typeof(routeShow)!='undefined' && routeShow){
 						//маршрут включен и это двигается центральная картинка или точка маршрута, обновляем позиции
@@ -2400,6 +2757,9 @@ $(document).ready(function() {
 		var el=$(this);
 		var cce=$('#'+el.data('id'));
 		centerOnMap(cce);
+		//подсветка
+		cce.addClass('pulse')						
+		setTimeout(() => cce.removeClass('pulse'),1500);
 	});
 	function mycircleDblclick(newid){
 		//дабл клик по кругу - ищем его id в списке и тыкаем по иконке.
@@ -2582,7 +2942,7 @@ $(document).ready(function() {
 			//Скрываем
 			par.removeClass('active');
 			if (!elContinuous){
-			//кнопка длительная - не скрываем
+				//кнопка длительная - не скрываем
 				$('#'+par.data('id')).addClass('hide');
 			}
 			//off - add to history
@@ -2632,7 +2992,7 @@ $(document).ready(function() {
 						//маршрут включен и это двигается центральная картинка или точка маршрута, обновляем позиции
 						//refreshRoute();
 						DeleteRoute();
-						CreateRoute();
+						CreateRoute('removePoint');
 					}
 				}
 			}
@@ -2761,28 +3121,34 @@ $(document).ready(function() {
 	$('#mainpic').on('mouseenter','.mycircle',function(){
 		lastId=this.id;
 	});
-	$('#mainpic').on('pointerdown','.mycircle',function(){
+	$('#mainpic').on('pointerdown','.mycircle',function(event){
 		//показываем диалог
 		//const clickElement=this;
-		//показываем диалог только если включен мобильный, либо если включены маршруты
-		if (detMob || (typeof(routeShow)!='undefined' && routeShow) ){
+		//показываем диалог только если включен мобильный
+		if (detMob ){
 			showWndDesc(this.title,this);
 		}
 	});
 	function showWndDesc(cText, circleElement) {
-		let closeWnd=0;
-		//id
+		//диалог для быстрого прохода по текущим роутам
+		let closeWnd=0; //окончательное закрытие окна, без открытия нового
+		
 		const circleId=$(circleElement).data('id');
 		
-		if (document.querySelector('.popupTitle')!=null && document.querySelector('.popupTitle').dataset.id==circleId){
+		let oldWnds=document.querySelectorAll('.popupTitle');
+		if (oldWnds.length && document.querySelector('.popupTitle').dataset.id==circleId){
 			closeWnd=1;
+			dlgShow=false;
 		}
 		// Удаляем старые окна
-		document.querySelectorAll('.popupTitle').forEach(el => el.remove());
+		oldWnds.forEach(el => el.remove());
+		dlgShow=false;
+		
 		if (closeWnd){
 			return;
 		}
 		
+		dlgShow=true;
 		
 		// Получаем позицию точки относительно документа
 		const circleRect = circleElement.getBoundingClientRect();
@@ -2834,17 +3200,12 @@ $(document).ready(function() {
 			toIgnoreList(curId);
 			
 			popup.remove();
-			//если включены маршруты, открываем новый попап
-			if (typeof(routeShow)!='undefined' && routeShow){recallWndDesc();}
+			//если включены маршруты и открыт диалог, открываем новый попап
+			//if (typeof(routeShow)!='undefined' && routeShow && dlgShow){recallWndDesc();}
 		});
 		// Обработчик успешного завершения операции
 		popup.querySelector('.popup-done').addEventListener('click', (e) => {
-			const popup=e.target.closest('.popupTitle');
-			const curId=parseInt(popup.dataset.id);
-			mycircleDblclick(preId+curId);
-			popup.remove();
-			//если включены маршруты, открываем новый попап
-			if (typeof(routeShow)!='undefined' && routeShow){recallWndDesc();}
+			popupDone(e.target.closest('.popupTitle'));
 		});
 		// обработчик сворачивания
 		popup.querySelector('.popup-close').addEventListener('click', () => {
@@ -2865,28 +3226,22 @@ $(document).ready(function() {
 		});
 		
 	}
-	function recallWndDesc(){
-		//ищем новый ид по маршрутам	
-		const routes=GetCurRoute();
-		let nextid=null;
-		if (routes.curRoute.length>=1){
-			nextid=routes.curRoute[0];
-			if (nextid.classList.contains('hide')){
-				if (routes.curRoute.length>1){
-					nextid=routes.curRoute[1];
-				}
-				else
-				{
-					nextid=null;
-				}
+	function popupDone(popup){
+		const curId=parseInt(popup.dataset.id);
+		
+		mycircleDblclick(preId+curId);
+		popup.remove();
+		//если мы бы не переходили на новую карту, то да, имеет смысл, а если переходим - совершенно не нужно
+		if (profPathOn && globhist.length>0){
+			let lastHist=globhist[globhist.length-1].split(profSym);
+			const nextProf=getNextProf(lastHist[0]); //текущая карта и номер текущей точки
+			if (lastHist[1]==nextProf){
+				//значит мы всё ещё на текущей карте, возобновляем диалог.
+				DeleteRoute();
+				CreateRoute('dlgcont');
 			}
 		}
-		if (nextid!=null){
-			centerOnMap($(nextid));
-			DeleteRoute();
-			CreateRoute();
-			showWndDesc(nextid.title,nextid);
-		}	
+		
 	}
 	function adjustPosition(x, y, popupWidth, popupHeight) {
 		//Автоматическое позиционирование (чтобы не выходило за экран)
@@ -3122,88 +3477,120 @@ $(document).ready(function() {
 		if (event.keyCode == 13 || q.length>2) {
 			//Поиск
 			var sresult=[];
-			var otresult=[]; //поиск по неактивным профилям
+			var otresult=[]; //поиск по профилям
 			if (q.length){
-				$('#mainpic .mycircle').each(function(){
+				/*$('#mainpic .mycircle').each(function(){
 					if ($(this).attr('title').toLowerCase().indexOf(q)!==-1){
-						objsr={};
-						objsr.profile=profileIndex;
-						objsr.id=$(this).attr('id');
-						sresult.push(objsr);
+					objsr={};
+					objsr.profile=profileIndex;
+					objsr.id=$(this).attr('id');
+					sresult.push(objsr);
 					}
-				});
-				//сделаем поиск по неактивным профилям
+				});*/
+				//сделаем поиск по профилям
 				var objotr;
 				for (profi=0;profi<Profiles.length;profi++){
-					if (profileIndex==profi){continue;}
+					
+					//if (profileIndex==profi){continue;}
 					curpta=self[Profiles[profi].pointarr];
 					for (i=0;i<curpta.length;i++){
-						//Profiles[profi].pointsarr[i]
+						
 						if (curpta[i].Name.toLowerCase().indexOf(q)!==-1){
+							//нашли строку
 							objotr={};
 							objotr.itext=curpta[i].Name+', '+Profiles[profi].Name+' ('+(i+Profiles[profi].StartIndex)+')'
 							objotr.profile=profi;
 							objotr.id=preId+(i+Profiles[profi].StartIndex);
+							//получение данных из истории
+							//содержит ли история нужную нам строку чтобы выделять её цветом
+							let histStr=objotr.id+profSym+Profiles[profi].pointarr;
+							if (globhist.includes(histStr)){
+								objotr.isActive=false;
+							}
+							else
+							{
+								objotr.isActive=true;
+							}
 							otresult.push(objotr);
 						}
+						
 					}
 				}
 			}
 			//console.log(sresult);
 			//console.log(otresult);
-			if (sresult.length || otresult.length){
+			if (otresult.length){
 				var sdlgwnd=$(".searchdlg .custom");
+				//очистка старых результатов поиска
 				sdlgwnd.find('.list-group-item-text').remove();
 				var tmplist=$('#tmplist').html();
 				var newid,cce,newel;
-				//sresult.concat(otresult);
-				for (var i=0;i<sresult.length;i++){
-					//cce=$('#'+sresult[i]);
-					//newid=cce.get(0).id;
+				/*for (var i=0;i<sresult.length;i++){
 					//у нас есть id - берем с маркеров на карте описания
 					newel = $($.parseHTML( jQuery.trim(tmplist.replace(/#text#/gi, $('#'+sresult[i].id).attr('title')+" ("+sresult[i].id+")"))));
 					newel.find('.icon').remove();
 					newel.data('id',sresult[i].id);
 					newel.data('profile',sresult[i].profile);
+					///
+					let el=document.querySelector("#"+sresult[i].id);
+					if (el){
+					if (el.classList.contains('hide')){
+					newel.addClass('notactive')
+					}
+					}
+					///
 					newel.on('click',function(event){
-						var profileCur=$(this).data('profile');
-						var sibs=$('#flyProf .list-group-item');
-						if (profileCur!=profileIndex){
-							sibs.eq(profileCur+1).click();
-							//Выключение истории
-							$('#flylist .autohist .list-group-item-heading .icon').click();
-						}
-						centerOnMap($('#'+$(this).data('id')));
+					var profileCur=$(this).data('profile');
+					var sibs=$('#flyProf .mainfly .list-group-item');
+					if (profileCur!=profileIndex){
+					sibs.eq(profileCur).click();
+					//Выключение истории
+					$('#flylist .autohist .list-group-item-heading .icon').click();
+					}
+					let el=$('#'+$(this).data('id'));
+					centerOnMap(el);
+					//подсветка
+					el.addClass('pulse')						
+					setTimeout(() => el.removeClass('pulse'),1500);
 					});
 					sdlgwnd.append(newel)
-				}
+				}*/
+				//будем искать по памяти
 				for (var i=0;i<otresult.length;i++){
 					newel = $($.parseHTML( jQuery.trim(tmplist.replace(/#text#/gi, otresult[i].itext))));
 					newel.find('.icon').remove();
 					newel.data('id',otresult[i].id);
 					newel.data('profile',otresult[i].profile);
+					//выделение цветом
+					if (!otresult[i].isActive){
+						newel.addClass('notactive')
+					}
+					
 					newel.on('click',function(event){
 						var profileCur=$(this).data('profile');
-						var sibs=$('#flyProf .list-group-item');
+						var sibs=$('#flyProf .mainfly .list-group-item');
 						if (profileCur!=profileIndex){
-							sibs.eq(profileCur+1).click();
-							//Выключение истории
-							$('#flylist .autohist .list-group-item-heading .icon').click();
+							sibs.eq(profileCur).click();
+							//Выключение истории - непонятно зачем
+							//$('#flylist .autohist .list-group-item-heading .icon').click();
 						}
-						centerOnMap($('#'+$(this).data('id')));
+						let el=$('#'+$(this).data('id'));
+						centerOnMap(el);
+						//подсветка
+						el.addClass('pulse')						
+						setTimeout(() => el.removeClass('pulse'),1500);
 					});
+					
 					sdlgwnd.append(newel)
 				}
 			}
 		}
 	})
 	function centerOnMap(el){
-		//+поправка на скролл, скролла нет
-		//el.get(0).getBoundingClientRect().left - как window.pageXOffset
 		var btnx=el.get(0).offsetLeft;
 		var btny=el.get(0).offsetTop;
-		var sx=window.innerWidth;//screen.width;
-		var sy=window.innerHeight;//screen.height;
+		var sx=window.innerWidth/2;//screen.width center;
+		var sy=window.innerHeight/2;//screen.height center;
 		var mainpic=$('#mainpic');
 		var curscale=1;
 		if (typeof(Profiles[profileIndex].zoom)!=undefined){
@@ -3217,8 +3604,16 @@ $(document).ready(function() {
 		var mapnullw=(mainpic.width()*(curscale-1))/2;
 		var mapnullh=(mainpic.height()*(curscale-1))/2;
 		//и минус пол. кнопки - (20/2
-		$('#mainpic').css('left',sx/2+mapnullw-(btnx*curscale)-bonusbtn-(20/2)+'px');
-		$('#mainpic').css('top',sy/2+mapnullh-(btny*curscale)-bonusbtn-(20/2)+'px');
+		
+		//мы должны корректировать центр экрана x, чтобы правый список (как и левый) не загораживал обзор
+		//мы должны прибавить расстояние до границы правого угла и полурасстояние между правым и левым углом.
+		let flyw=document.querySelector('#flylist .container').offsetWidth; //ширина списка групп слева
+		let flyprof=document.querySelector('#flyProf .container').offsetWidth;// ширина списка карт и прочего.
+		let wBound=window.innerWidth-flyw-flyprof; //пространство посередине
+		sx=flyw+wBound/2; //ставим новый центр
+		
+		$('#mainpic').css('left',(mapnullw-(btnx*curscale)-bonusbtn-(20/2))+sx+'px');
+		$('#mainpic').css('top',(mapnullh-(btny*curscale)-bonusbtn-(20/2))+sy+'px');
 	}
 	//Очистка истории
 	$('.maingroups').on('click','.list-group-item.autohist h4',function(event){
@@ -3334,4 +3729,4 @@ $(document).ready(function() {
 	function detectMob() {
 		return ( ( window.innerWidth <= 800 ));
 	}
-});												
+});

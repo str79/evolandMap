@@ -2,7 +2,7 @@
 <html lang="RU">
 	<head>
 		<meta charset="UTF-8">
-		<title>Evoland 2 map</title>
+		<title>Evoland2 map</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 		<!--jquery-->
 		<script
@@ -19,7 +19,7 @@
 		<script src="https://cdnjs.cloudflare.com/ajax/libs/leader-line/1.0.7/leader-line.min.js"></script>
 	</head>
 	<body>
-		<div class="gameName hidden">Evoland2</div>
+		<div class="gameName hidden">Evoland2</div>		
 		<div class="helpp">
 			<div class="container">
 				<div class="langSelect">
@@ -39,7 +39,7 @@
 				<div class="list-group hide">
 					<div href="#" class="list-group-item">
 						<p class="list-group-item-text">
-							v=2.246<br>
+							v=2.258<br>
 							<span class="langCh">
 								HELP_TEXT
 							</span>
@@ -67,6 +67,11 @@
 				<div id="flycMenu" class="hide">
 					<div href="#" class="list-group-item custom"> 
 						<h4 class="langCh list-group-item-heading">ACTIONS</h4> 
+						<p class="list-group-item-text" data-action="actSave">
+							<span class="icon"></span>
+							<span class="langCh subtext">ACT_SAVE</span>
+							<span class="hotkey"></span>
+						</p>
 						<p class="list-group-item-text" data-action="keymove">
 							<span class="icon"></span>
 							<span class="langCh subtext">ACT_KEYMOVE</span>
@@ -131,6 +136,10 @@
 							<span class="langCh subtext">FASTACT_FLIPMAPS</span>
 							<span class="runicon"></span>
 						</p>
+						<p class="langCh list-group-item-text showRdlg">
+							FASTACT_SHOWDLG
+							<span class="runicon"></span>
+						</p>						
 					</div>		
 				</div>
 				<!-- диалог настройки -->
@@ -396,7 +405,7 @@
 				</h4>
 			</div>
 		</div>
-		<!-- образец -->
+		<!-- образец меню для группы -->
 		<div id="tmpContGroupMenu" class="hide">
 			<div href="#" class="list-group-item"> 
 				<h4 class="langCh list-group-item-heading">GROUPCMENU</h4> 
@@ -431,14 +440,21 @@
 					CONTMENU_ADDCONTINUOUS
 					<span class="runicon"></span>
 				</p>
+				<p class="langCh list-group-item-text drawtguides">
+					<span class="icon"></span>
+					CONTMENU_DRAWTGUIDES
+					<span class="runicon"></span>
+				</p>
 			</div>		
 		</div>
+		<!-- пример записи элемента списка -->
 		<div id="tmplist" class="hide">
 			<p class="list-group-item-text">
 				<span class="icon"></span>
 				#text#
 			</p>
 		</div>
+		<!-- попап для прохождения маршрута -->
 		<div id="tmpPopup" class="hide">
 			<div class="popup-content">
 				<div class="popup-controls">
@@ -453,6 +469,7 @@
 				</div>
 			</div>
 		</div>
+		<!-- пример для точки/метки/кнопки -->
 		<div id="tmpbtn" class="hide">
 			<div class="mycircle">
 				#number#
@@ -465,4 +482,4 @@
 		<div class="selectpt">
 		</div>
 	</body>
-</html>									
+</html>

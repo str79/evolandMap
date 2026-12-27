@@ -1,6 +1,7 @@
 var langStr={
 	HELP:'Help',
 	ACTIONS:'Actions',
+	ACT_SAVE:'Save modes and positions',
 	ACT_KEYMOVE:'Moving with keyboard buttons',
 	ACT_GLOBALMOVE:'Global move',
 	ACT_GLOBALSIZE:'Global size',
@@ -15,6 +16,7 @@ var langStr={
 	FASTACT_COMPRESS:'Compress points.',
 	FASTACT_IGNORDEL:'Delete ignore list.',
 	FASTACT_FLIPMAPS:'Flip the maps',
+	FASTACT_SHOWDLG:'show routes dialog',
 	MAPS:'Maps',
 	HISTNAME:'History',
 	GROUPS:'Groups',
@@ -39,7 +41,8 @@ var langStr={
 	CONTMENU_DELPOINT:'Remove Item',
 	CONTMENU_ADDIGNORE:'Ignore for routes',
 	CONTMENU_ADDCONTINUOUS:'long-lasting',
-	LANG:'<img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Flag_of_the_United_Kingdom_%281-2%29.svg" style="display: inline;height: 1em;">Lang',
+	CONTMENU_DRAWTGUIDES:'draw the guides',	
+	LANG:'<img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Flag_of_the_United_Kingdom_%281-2%29.svg" style="display: inline;height: 1em;padding:2px;">Lang',
 	HELP_TEXT:'<br>-----The operating procedure is approximately as follows (quick start)----------\:<br> \
 	we select the desired map on the right menu, as we progress through the game, we turn off the collected points individually by clicking on it in the map, and our path is remembered in history.<br> \
 	If the map is new, we can create it in quick actions menu "create a new map", the first mark will be created, then this mark can be moved, renamed and multiplied with alt pressed.<br> \
@@ -82,6 +85,8 @@ var langStr={
 	information on the points of the current map is taken from the markers on the map, the others - from the previous group settings.<br> \
 	The history also changes regarding the new point numbers (ATTENTION), to replace the current group of points (i.e., so that nothing gets lost, you need to\: 1. switch to a new map (profile), then<br> \
 	the latest changes will be saved. 2. After the operation, copy and save the result in settings.js).<br> \
+	Unwanted points can be removed either after sorting (using Alt or another method—otherwise, the history is disrupted and sorting errors occur) or without any sorting at all.\
+	Also, when using alt+shift, the waybill information is recorded along with the sorting, which gives a complete picture of the transitions between different maps.\
 	<br>\
 	Shift + click on the group - selects the points of the group<br> \
 	alt + click on the group - allows you to rename the group<br> \
@@ -120,6 +125,9 @@ var langStr={
 	<br>\
 	shift + d - removes selection. \
 	<br>---Actions<br> \
+	The Save modes and position option saves some options (currently, button movement and a younger numbers at the top), but most importantly, saves the map position: \
+	saves on reboot or window closing when the option is enabled, resets when it disabled \
+	<br> \
 	Added a mode for mass dragging marks (elements,points) by pessing g key and resizing by pressing z.<br> \
 	While holding shift - proportional change in the distances between marks (as if you decided to change the scale\
 	maps and the labels need to be harmonize), without the shift key - the width and length are stretched differently, zg keys are no longer used, \

@@ -90,7 +90,6 @@ body .mycircle.hide{
 	border: 0;
 	color: transparent;
 }
-
 .mycircle.active{
 	cursor: grabbing;
 }
@@ -100,6 +99,31 @@ body .mycircle.hide{
 .mycircle.ptSelect{
 	filter:invert(100%);
 }
+/* animate */
+.mycircle.pulse {
+	animation: pulse-animation 1.5s ease-in-out infinite;
+}
+
+/* РћРїСЂРµРґРµР»РµРЅРёРµ keyframes РґР»СЏ РїСѓР»СЊСЃР°С†РёРё */
+@keyframes pulse-animation {
+	0% {
+		opacity: 0.8;
+		box-shadow: 0 0 0 0 rgba(44, 255, 0, 0.91);
+	}
+	
+	50% {
+		box-shadow: 0 0 0 10px rgba(192, 68, 68, 0.2);
+		opacity: 1;
+		z-index: 10;
+		/*transform: scale(1);*/
+	}
+	
+	90% {
+		box-shadow: 0 0 0 0 rgba(25, 113, 208, 0.64);
+		opacity: 0.8;
+	}
+}
+/* animate */		
 .list-group{
 	max-height: 800px;
 	overflow: auto;
@@ -287,6 +311,9 @@ body .mycircle.hide{
 	border: 1px solid #888;
 	box-shadow: inset 0px 0px 6px 1px #505;
 }
+.searchdlg .notactive{
+	color: #888;
+}
 .searchbtn {
 	display: inline;
 	background: #979994b3;
@@ -314,10 +341,12 @@ body .mycircle.hide{
 }
 #flyaoMenu .list-group-item-text{
 	cursor: pointer;
+	padding-right:10px;
 }
 #flyaoMenu .list-group-item-text:hover{
 	background: #c8c8c8;
-	padding:0 10px;
+	padding-right:0;
+	padding-left:10px;
 }
 #flyaoMenu .list-group-item-text:active{
 	background: #e8e8e8;
@@ -347,7 +376,7 @@ body .mycircle.hide{
 #tmpContMenu{
 	display: inline-block;
 	position: absolute;
-	z-index: 1;
+	z-index: 2;
 }
 #tmpContMenu.hide{
 	display: none;
@@ -527,8 +556,9 @@ body .mycircle.hide{
 	border-radius: 3px;
 	padding: 7px;
 	box-shadow: 4px 6px 8px rgba(0,0,0,0.5);
-	transform-origin: top left; /* Важно для правильного масштабирования */
+	transform-origin: top left; /* Р’Р°Р¶РЅРѕ РґР»СЏ РїСЂР°РІРёР»СЊРЅРѕРіРѕ РјР°СЃС€С‚Р°Р±РёСЂРѕРІР°РЅРёСЏ */
 	border: 1px solid #777;
+	z-index: 1;
 }
 .popup-controls{
 	position: relative;
@@ -554,19 +584,19 @@ body .mycircle.hide{
 	line-height: 1;
 }
 .popupTitle .popup-close {
-    width: 24px;
-    height: 24px;
-    border: none;
-    background: #999;
+	width: 24px;
+	height: 24px;
+	border: none;
+	background: #999;
 	cursor: pointer;
-    color: white;
-    border-radius: 50%;
-    font-size: 18px;
-    line-height: 1;
+	color: white;
+	border-radius: 50%;
+	font-size: 18px;
+	line-height: 1;
 }
 
 .popupTitle .popup-text {
-    margin-top: 5px;
+	margin-top: 5px;
 	word-wrap: break-word;
 }
 
